@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>8-Puzzle Solver</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .tile {
+            transition: all 0.3s ease-in-out;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+        }
+        .tile-0 {
+            background-color: #f1f5f9; /* slate-100 */
+            box-shadow: none;
+        }
+        .tile:not(.tile-0) {
+            background-color: #ffffff;
+        }
+        .lds-dual-ring {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+        }
+        .lds-dual-ring:after {
+            content: " ";
+            display: block;
+            width: 16px;
+            height: 16px;
+            margin: 2px;
+            border-radius: 50%;
+            border: 3px solid #fff;
+            border-color: #fff transparent #fff transparent;
+            animation: lds-dual-ring 1.2s linear infinite;
+        }
+        @keyframes lds-dual-ring {
+            0% {
+                transform: rotate(0deg);
+            }
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+        .btn {
+            @apply w-full bg-slate-200 text-slate-700 hover:bg-slate-300 font-medium py-2 px-4 rounded-lg transition-colors;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-4xl mx-auto bg-white p-6 md:p-8 rounded-2xl shadow-lg">
+        <div class="text-center mb-6">
+            <h1 class="text-3xl md:text-4xl font-bold text-slate-900">8-Puzzle Solver</h1>
+            <p class="text-slate-500 mt-2">Enter the initial and goal states as a 9-digit string (0-8).</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Left Column: Initial State -->
+            <div class="flex flex-col space-y-4">
+                <div>
+                    <h2 class="text-lg font-semibold mb-2 text-slate-700">Initial State</h2>
+                    <input type="text" id="initial-input" class="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500" placeholder="E.g., 182043765" maxlength="9">
+                    <div class="flex space-x-2 mt-2">
+                         <button id="update-initial-btn" class="btn">Update Board</button>
+                         <button id="sample-btn" class="btn">Load Sample</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Middle Column: Goal State & Controls -->
+            <div class="flex flex-col space-y-4">
+                 <div>
+                    <h2 class="text-lg font-semibold mb-2 text-slate-700">Goal State</h2>
+                    <input type="text" id="goal-input" class="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500" placeholder="E.g., 123456780" maxlength="9">
+                    <div class="flex space-x-2 mt-2">
+                        <button id="preview-goal-btn" class="btn">Preview Goal</button>
+                        <button id="default-goal-btn" class="btn">Load Default</button>
+                    </div>
+                </div>
+
+                <div>
+                    <h2 class="text-lg font-semibold mb-2 text-slate-700">Algorithm</h2>
+                    <select id="algorithm-select" class="w-full p-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                        <option value="bfs">Breadth-First Search (BFS) - Shortest Path</option>
+                        <option value="dfs">Depth-First Search (DFS) - Not Shortest</option>
+                    </select>
+                </div>
+                
+                <button id="solve-btn" class="w-full bg-indigo-600 text-white font-bold py-3 px-4 rounded-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-transform transform hover:scale-105 flex items-center justify-center">
+                    <span id="solve-btn-text">Solve</span>
+                    <div id="loader" class="hidden lds-dual-ring"></div>
+                </button>
+            </div>
+
+            <!-- Right Column: Puzzle Board and Status -->
+            <div class="flex flex-col items-center justify-center bg-slate-100 p-4 rounded-xl">
+                 <h2 class="text-lg font-semibold mb-2 text-slate-700">Puzzle Board</h2>
+                <div id="puzzle-board" class="grid grid-cols-3 gap-2 w-48 h-48 md:w-60 md:h-60">
+                    <!-- Puzzle tiles will be generated by JS -->
+                </div>
+                <div id="status" class="mt-4 text-center h-10 flex items-center justify-center">
+                    <p class="text-slate-600 font-medium">Enter a puzzle and click Solve.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const initialInput = document.getElementById('initial-input');
+            const goalInput = document.getElementById('goal-input');
+            const puzzleBoard = document.getElementById('puzzle-board');
+            const solveBtn = document.getElementById('solve-btn');
+            const sampleBtn = document.getElementById('sample-btn');
+            const defaultGoalBtn = document.getElementById('default-goal-btn');
+            const updateInitialBtn = document.getElementById('update-initial-btn');
+            const previewGoalBtn = document.getElementById('preview-goal-btn');
+            const algorithmSelect = document.getElementById('algorithm-select');
+            const statusEl = document.getElementById('status');
+            const solveBtnText = document.getElementById('solve-btn-text');
+            const loader = document.getElementById('loader');
+
+            let animationTimer;
+
+            // --- INITIALIZATION ---
+            function initialize() {
+                for (let i = 0; i < 9; i++) {
+                    const tile = document.createElement('div');
+                    tile.className = 'flex items-center justify-center text-2xl font-bold rounded-lg';
+                    tile.id = `tile-${i}`;
+                    puzzleBoard.appendChild(tile);
+                }
+                
+                loadSample();
+                loadDefaultGoal();
+            }
+
+            function loadSample() {
+                const sampleStr = "182043765";
+                initialInput.value = sampleStr;
+                updateBoard(sampleStr.split('').map(Number));
+                setStatus('Sample puzzle loaded. Ready to solve.', 'info');
+            }
+
+            function loadDefaultGoal() {
+                goalInput.value = "123456780";
+            }
+
+            // --- UI UPDATE FUNCTIONS ---
+            function updateBoard(state) {
+                if (!state) return;
+                for (let i = 0; i < 9; i++) {
+                    const tile = document.getElementById(`tile-${i}`);
+                    const value = state[i];
+                    tile.textContent = value === 0 ? '' : value;
+                    tile.className = `flex items-center justify-center text-2xl font-bold rounded-lg tile tile-${value}`;
+                }
+            }
+
+            function setStatus(message, type = 'info') {
+                statusEl.innerHTML = `<p class="${type === 'error' ? 'text-red-500' : type === 'success' ? 'text-green-600' : 'text-slate-600'} font-medium">${message}</p>`;
+            }
+
+            function setLoading(isLoading) {
+                if (isLoading) {
+                    solveBtn.disabled = true;
+                    solveBtnText.classList.add('hidden');
+                    loader.classList.remove('hidden');
+                } else {
+                    solveBtn.disabled = false;
+                    solveBtnText.classList.remove('hidden');
+                    loader.classList.add('hidden');
+                }
+            }
+            
+            function animateSolution(path) {
+                let step = 0;
+                setStatus(`Animating solution... Step ${step + 1} of ${path.length}`, 'info');
+
+                function nextStep() {
+                    if (step < path.length) {
+                        updateBoard(path[step]);
+                        setStatus(`Animating... Step ${step + 1} of ${path.length}`, 'info');
+                        step++;
+                        animationTimer = setTimeout(nextStep, 400);
+                    } else {
+                        setStatus(`Solved in ${path.length - 1} moves!`, 'success');
+                        setLoading(false);
+                    }
+                }
+                nextStep();
+            }
+
+            // --- PUZZLE LOGIC ---
+            function countInversions(state) {
+                let inversions = 0;
+                const puzzle = state.filter(n => n !== 0);
+                for (let i = 0; i < puzzle.length - 1; i++) {
+                    for (let j = i + 1; j < puzzle.length; j++) {
+                        if (puzzle[i] > puzzle[j]) {
+                            inversions++;
+                        }
+                    }
+                }
+                return inversions;
+            }
+
+            function isSolvable(initialState, goalState) {
+                const initialInversions = countInversions(initialState);
+                const goalInversions = countInversions(goalState);
+                return (initialInversions % 2) === (goalInversions % 2);
+            }
+
+            function getNeighbors(state) {
+                const neighbors = [];
+                const zeroIndex = state.indexOf(0);
+                const x = zeroIndex % 3;
+                const y = Math.floor(zeroIndex / 3);
+                const moves = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+
+                for (const [dx, dy] of moves) {
+                    const newX = x + dx;
+                    const newY = y + dy;
+                    if (newX >= 0 && newX < 3 && newY >= 0 && newY < 3) {
+                        const newIndex = newY * 3 + newX;
+                        const newState = [...state];
+                        [newState[zeroIndex], newState[newIndex]] = [newState[newIndex], newState[zeroIndex]];
+                        neighbors.push(newState);
+                    }
+                }
+                return neighbors;
+            }
+
+            function readStateFromString(inputElement) {
+                const str = inputElement.value.trim();
+                if (str.length !== 9 || !/^[0-8]+$/.test(str)) return null;
+                const state = str.split('').map(Number);
+                const seenNumbers = new Set(state);
+                return seenNumbers.size === 9 ? state : null;
+            }
+
+            function solve() {
+                clearTimeout(animationTimer);
+                const initialState = readStateFromString(initialInput);
+                if (!initialState) {
+                    setStatus('Invalid Initial State. Use 9 unique digits (0-8).', 'error');
+                    return;
+                }
+                
+                const goalState = readStateFromString(goalInput);
+                if (!goalState) {
+                    setStatus('Invalid Goal State. Use 9 unique digits (0-8).', 'error');
+                    return;
+                }
+                
+                updateBoard(initialState);
+
+                if (!isSolvable(initialState, goalState)) {
+                    setStatus('This puzzle configuration is not solvable.', 'error');
+                    return;
+                }
+
+                setLoading(true);
+                setStatus('Solving...', 'info');
+
+                setTimeout(() => {
+                    const algorithm = algorithmSelect.value === 'bfs' ? bfs : dfs;
+                    const path = algorithm(initialState, goalState);
+
+                    if (path) {
+                        animateSolution(path);
+                    } else {
+                        setStatus('Could not find a solution.', 'error');
+                        setLoading(false);
+                    }
+                }, 50);
+            }
+
+            function bfs(initialState, goalState) {
+                const queue = [{ state: initialState, path: [initialState] }];
+                const visited = new Set([initialState.toString()]);
+                const goalString = goalState.toString();
+                
+                while (queue.length > 0) {
+                    const { state, path } = queue.shift();
+                    if (state.toString() === goalString) return path;
+                    const neighbors = getNeighbors(state);
+                    for (const neighbor of neighbors) {
+                        const neighborStr = neighbor.toString();
+                        if (!visited.has(neighborStr)) {
+                            visited.add(neighborStr);
+                            queue.push({ state: neighbor, path: [...path, neighbor] });
+                        }
+                    }
+                }
+                return null;
+            }
+
+            function dfs(initialState, goalState) {
+                const stack = [{ state: initialState, path: [initialState] }];
+                const visited = new Set([initialState.toString()]);
+                const goalString = goalState.toString();
+                
+                while (stack.length > 0) {
+                    const { state, path } = stack.pop();
+                    if (path.length > 40) continue;
+                    if (state.toString() === goalString) return path;
+                    const neighbors = getNeighbors(state);
+                    for (const neighbor of neighbors) {
+                        const neighborStr = neighbor.toString();
+                        if (!visited.has(neighborStr)) {
+                            visited.add(neighborStr);
+                            stack.push({ state: neighbor, path: [...path, neighbor] });
+                        }
+                    }
+                }
+                return null;
+            }
+
+            // --- EVENT LISTENERS ---
+            updateInitialBtn.addEventListener('click', () => {
+                const state = readStateFromString(initialInput);
+                if (state) {
+                    updateBoard(state);
+                    setStatus('Initial state loaded to board.', 'info');
+                } else {
+                    setStatus('Invalid Initial State string.', 'error');
+                }
+            });
+
+            previewGoalBtn.addEventListener('click', () => {
+                const state = readStateFromString(goalInput);
+                if (state) {
+                    updateBoard(state);
+                    setStatus('Goal state previewed on board.', 'info');
+                } else {
+                    setStatus('Invalid Goal State string.', 'error');
+                }
+            });
+
+            solveBtn.addEventListener('click', solve);
+            sampleBtn.addEventListener('click', loadSample);
+            defaultGoalBtn.addEventListener('click', loadDefaultGoal);
+
+            // --- START ---
+            initialize();
+        });
+    </script>
+</body>
+</html>
